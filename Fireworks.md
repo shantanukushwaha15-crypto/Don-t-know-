@@ -1,0 +1,1 @@
+Turn your sound on, then press start.

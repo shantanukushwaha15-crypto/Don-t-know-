@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Fireworks</title>
+<style>
+:root{--bg:#05060f;--text:#f5f7ff;--accent:#ff4d6d;--accent2:#ffb703;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#05060f;--text:#f5f7ff}}
+:root[data-theme="dark"]{--bg:#05060f;--text:#f5f7ff}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+#ui{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;pointer-events:none}
+#ui>*{pointer-events:auto}
+h1{margin:0;font-size:clamp(28px,7vw,56px);letter-spacing:.04em}
+p{margin:0;opacity:.7;font-size:clamp(14px,3.5vw,18px)}
+button{font:inherit;font-size:clamp(18px,4.5vw,24px);font-weight:700;color:#fff;border:0;border-radius:999px;padding:16px 44px;cursor:pointer;background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:0 0 30px rgba(255,100,100,.5);transition:transform .15s}
+button:hover{transform:scale(1.06)}
+button:active{transform:scale(.96)}
+#count{font-size:clamp(120px,30vw,260px);font-weight:800;line-height:1;color:var(--accent2);text-shadow:0 0 40px var(--accent);pointer-events:none}
+.pop{animation:pop .9s ease-out}
+@keyframes pop{0%{transform:scale(.3);opacity:0}30%{transform:scale(1.15);opacity:1}100%{transform:scale(1);opacity:.9}}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui">
+  <p id="sub">Turn your sound on, then press start.</p>
+  <button id="btn">Start</button>
+  <div id="count" class="hide"></div>
+</div>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+let W,H;
+function resize(){const d=window.devicePixelRatio||1;W=innerWidth;H=innerHeight;cv.width=W*d;cv.height=H*d;ctx.setTransform(d,0,0,d,0,0);}
+addEventListener('resize',resize);resize();
+
+// ---------- Sound (made with Web Audio, no files needed) ----------
+let ac=null,master=null,noiseBuf=null;
+function initAudio(){
+  if(ac)return;
+  const AC=window.AudioContext||window.webkitAudioContext;
+  ac=new AC();master=ac.createGain();master.gain.value=.8;master.connect(ac.destination);
+  noiseBuf=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate);
+  const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+}
+function noise(){const s=ac.createBufferSource();s.buffer=noiseBuf;return s;}
+function beep(f){
+  if(!ac)return;const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;
+  o.frequency.value=f;g.gain.setValueAtTime(.25,t);g.gain.exponentialRampToValueAtTime(.001,t+.35);
+  o.connect(g).connect(master);o.start(t);o.stop(t+.4);
+}
+function whoosh(){
+  if(!ac)return;const t=ac.currentTime,s=noise(),f=ac.createBiquadFilter(),g=ac.createGain();
+  f.type='bandpass';f.Q.value=1.5;f.frequency.setValueAtTime(400,t);f.frequency.exponentialRampToValueAtTime(2500,t+.9);
+  g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(.18,t+.15);g.gain.exponentialRampToValueAtTime(.001,t+.95);
+  s.connect(f).connect(g).connect(master);s.start(t,Math.random());s.stop(t+1);
+}
+function boom(size){
+  if(!ac)return;const t=ac.currentTime;
+  const s=noise(),f=ac.createBiquadFilter(),g=ac.createGain();
+  f.type='lowpass';f.frequency.setValueAtTime(2200,t);f.frequency.exponentialRampToValueAtTime(120,t+1.1);
+  g.gain.setValueAtTime(.9*size,t);g.gain.exponentialRampToValueAtTime(.001,t+1.3);
+  s.connect(f).connect(g).connect(master);s.start(t,Math.random());s.stop(t+1.4);
+  const o=ac.createOscillator(),og=ac.createGain();
+  o.frequency.setValueAtTime(110,t);o.frequency.exponentialRampToValueAtTime(32,t+.5);
+  og.gain.setValueAtTime(.8*size,t);og.gain.exponentialRampToValueAtTime(.001,t+.6);
+  o.connect(og).connect(master);o.start(t);o.stop(t+.65);
+  for(let i=0;i<14;i++){ // crackle
+    const c=noise(),cf=ac.createBiquadFilter(),cg=ac.createGain(),st=t+.25+Math.random()*.9;
+    cf.type='highpass';cf.frequency.value=3000;
+    cg.gain.setValueAtTime(.12,st);cg.gain.exponentialRampToValueAtTime(.001,st+.04);
+    c.connect(cf).connect(cg).connect(master);c.start(st,Math.random());c.stop(st+.05);
+  }
+}
+
+// ---------- Fireworks ----------
+const rockets=[],sparks=[];
+const hues=[0,20,45,120,180,210,280,320];
+function launch(x,y){
+  rockets.push({x:x??W*(.15+Math.random()*.7),y:H,ty:y??H*(.12+Math.random()*.38),vy:-(9+Math.random()*3),hue:hues[Math.random()*hues.length|0]});
+  whoosh();
+}
+function explode(r){
+  const n=90+Math.random()*60|0,two=Math.random()<.4,shape=Math.random();
+  const h2=(r.hue+160)%360;
+  for(let i=0;i<n;i++){
+    const a=Math.PI*2*i/n,
+      sp=shape<.35?4.2:(1.5+Math.random()*4.5);
+    sparks.push({x:r.x,y:r.y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,life:1,decay:.008+Math.random()*.012,
+      hue:two&&i%2?h2:r.hue,size:1.5+Math.random()*1.5});
+  }
+  boom(.6+Math.random()*.4);
+}
+let flash=0;
+function frame(){
+  ctx.globalCompositeOperation='source-over';
+  ctx.fillStyle='rgba(5,6,15,.22)';ctx.fillRect(0,0,W,H);
+  ctx.globalCompositeOperation='lighter';
+  for(let i=rockets.length-1;i>=0;i--){
+    const r=rockets[i];r.y+=r.vy;r.vy*=.985;
+    sparks.push({x:r.x,y:r.y,vx:(Math.random()-.5)*.6,vy:Math.random()*1.2,life:.6,decay:.04,hue:40,size:1.5});
+    if(r.y<=r.ty||r.vy>-1.5){explode(r);rockets.splice(i,1);flash=.12;}
+  }
+  for(let i=sparks.length-1;i>=0;i--){
+    const s=sparks[i];s.x+=s.vx;s.y+=s.vy;s.vx*=.985;s.vy=s.vy*.985+.045;s.life-=s.decay;
+    if(s.life<=0){sparks.splice(i,1);continue;}
+    ctx.fillStyle=`hsla(${s.hue},100%,${55+s.life*20}%,${s.life})`;
+    ctx.beginPath();ctx.arc(s.x,s.y,s.size*s.life+.3,0,6.283);ctx.fill();
+  }
+  if(flash>0){ctx.fillStyle=`rgba(255,255,255,${flash})`;ctx.fillRect(0,0,W,H);flash*=.8;}
+  requestAnimationFrame(frame);
+}
+frame();
+
+// ---------- Start button + countdown ----------
+const btn=document.getElementById('btn'),cnt=document.getElementById('count'),
+  sub=document.getElementById('sub');
+let busy=false;
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+
+async function startShow(){
+  if(busy)return;busy=true;
+  initAudio();if(ac.state==='suspended')ac.resume();
+  btn.classList.add('hide');sub.classList.add('hide');
+  cnt.classList.remove('hide');
+  for(const n of [3,2,1]){
+    cnt.textContent=n;cnt.classList.remove('pop');void cnt.offsetWidth;cnt.classList.add('pop');
+    beep(520);await wait(1000);
+  }
+  cnt.classList.add('hide');beep(880);
+  // the show: bursts of rockets
+  for(let i=0;i<16;i++){
+    launch();
+    if(i%4===3){launch();launch();}
+    await wait(450+Math.random()*500);
+  }
+  await wait(3500);
+  sub.textContent='Tap anywhere on the sky to shoot more.';
+  btn.textContent='Start Again';
+  btn.classList.remove('hide');sub.classList.remove('hide');
+  busy=false;
+}
+btn.addEventListener('click',startShow);
+cv.addEventListener('pointerdown',e=>{if(ac&&!busy||btn.classList.contains('hide')===false&&ac){launch(e.clientX,e.clientY);}});
+</script>
+</body>
+</html>
